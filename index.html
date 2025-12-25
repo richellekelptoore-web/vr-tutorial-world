@@ -1,0 +1,386 @@
+<!doctype html>
+<html>
+  <head>
+    <meta charset="utf-8" />
+    <title>VR Tutorial World</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+
+    <!-- A-Frame core -->
+    <script src="https://aframe.io/releases/1.6.0/aframe.min.js"></script>
+
+    <!-- Physics system -->
+    <script src="https://cdn.jsdelivr.net/npm/aframe-physics-system@4.0.1/dist/aframe-physics-system.min.js"></script>
+
+    <!-- Super-hands for grabbing -->
+    <script src="https://unpkg.com/aframe-super-hands-component@^4.0.0/dist/aframe-super-hands.min.js"></script>
+
+    <!-- Teleport controls -->
+    <script src="https://unpkg.com/aframe-teleport-controls@^4.0.0/dist/aframe-teleport-controls.min.js"></script>
+
+    <style>
+      body { margin: 0; font-family: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial; }
+      #modeOverlay {
+        position: fixed; inset: 0; display: flex; align-items: center; justify-content: center;
+        background: linear-gradient(180deg, rgba(0,0,0,0.6), rgba(0,0,0,0.4));
+        z-index: 9999;
+      }
+      .panel {
+        background: #111; color: #fff; padding: 20px 22px; border-radius: 10px; width: 360px; text-align: center;
+        box-shadow: 0 8px 30px rgba(0,0,0,0.6);
+      }
+      .panel h2 { margin: 0 0 10px; font-size: 20px; }
+      .panel p { margin: 8px 0 16px; color: #ddd; font-size: 14px; }
+      .btn { display: inline-block; margin: 6px; padding: 10px 14px; border-radius: 8px; cursor: pointer; font-weight: 600; }
+      .btn-primary { background: #0ea5a4; color: #012; border: none; }
+      .btn-secondary { background: #444; color: #fff; border: none; }
+      .note { position: fixed; left: 12px; bottom: 12px; background: rgba(0,0,0,0.6); color: #fff; padding: 8px 10px; border-radius: 8px; font-size: 13px; z-index: 9998; }
+      @media (max-width:420px) { .panel { width: 92%; } }
+    </style>
+  </head>
+
+  <body>
+    <!-- Mode selection overlay -->
+    <div id="modeOverlay" role="dialog" aria-modal="true">
+      <div class="panel">
+        <h2>Choose VR Mode</h2>
+        <p><strong>Real VR</strong> for headsets with controllers. <strong>Cardboard VR</strong> for phone viewers.</p>
+        <div>
+          <button id="btnReal" class="btn btn-primary">Real VR</button>
+          <button id="btnCardboard" class="btn btn-secondary">Cardboard VR</button>
+        </div>
+        <p style="margin-top:12px; font-size:13px; color:#bbb">Tip: If you are on Quest choose Real VR. On phone choose Cardboard VR.</p>
+        <p style="margin-top:8px; font-size:12px; color:#888">You can also close this and let the page auto-detect.</p>
+        <div style="margin-top:10px;">
+          <button id="btnAuto" class="btn" style="background:#222;color:#fff;border:1px solid #333">Auto Detect</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="note">Use controllers to grab. On Cardboard use gaze + tap.</div>
+
+    <!-- A-Frame scene -->
+    <a-scene id="scene" physics="gravity: -9.8" vr-mode-ui="enabled: true">
+      <a-assets>
+        <audio id="pickSound" src="https://cdn.jsdelivr.net/gh/itsjonq/aframe-examples-assets@main/sounds/pick.wav"></audio>
+        <audio id="dropSound" src="https://cdn.jsdelivr.net/gh/itsjonq/aframe-examples-assets@main/sounds/drop.wav"></audio>
+        <audio id="completeSound" src="https://cdn.jsdelivr.net/gh/itsjonq/aframe-examples-assets@main/sounds/complete.wav"></audio>
+      </a-assets>
+
+      <!-- Camera rig -->
+      <a-entity id="rig" position="0 1.6 6">
+        <a-entity id="camera" camera look-controls wasd-controls>
+          <!-- Gaze cursor for Cardboard -->
+          <a-entity id="gazeCursor" cursor="fuse: true; fuseTimeout: 800" position="0 0 -1"
+                    geometry="primitive:ring; radiusInner:0.01; radiusOuter:0.015"
+                    material="color: white; shader: flat" visible="true"></a-entity>
+        </a-entity>
+
+        <!-- Left and right hands (controllers) -->
+        <a-entity id="leftHand" hand-controls="hand: left" super-hands="colliderEvent: collisions; colliderEventProperty: els"
+                  raycaster="objects: .grabbable; showLine: true; far: 10" line="color: #00FFCC"></a-entity>
+
+        <a-entity id="rightHand" hand-controls="hand: right" super-hands="colliderEvent: collisions; colliderEventProperty: els"
+                  raycaster="objects: .grabbable; showLine: true; far: 10" line="color: #00FFCC"></a-entity>
+      </a-entity>
+
+      <!-- Environment -->
+      <a-sky id="sky" color="#87CEEB"></a-sky>
+      <a-entity light="type:ambient; intensity:0.6"></a-entity>
+      <a-entity light="type:directional; intensity:1" position="2 6 1"></a-entity>
+
+      <!-- Ground -->
+      <a-plane class="floor" static-body position="0 0 0" rotation="-90 0 0" width="120" height="120" color="#2f7a2f"></a-plane>
+
+      <!-- Path and decor -->
+      <a-plane position="0 0.01 0" rotation="-90 0 0" width="12" height="48" color="#7a6b4a"></a-plane>
+      <a-cylinder position="-6 1 -6" radius="0.5" height="2" color="#6b3b1a" static-body></a-cylinder>
+      <a-sphere position="-6 2.2 -6" radius="1.2" color="#2e8b57"></a-sphere>
+      <a-cylinder position="6 1 -10" radius="0.5" height="2" color="#6b3b1a" static-body></a-cylinder>
+      <a-sphere position="6 2.2 -10" radius="1.2" color="#2e8b57"></a-sphere>
+
+      <!-- Distant mountains -->
+      <a-cone position="-20 6 -40" radius-bottom="12" height="12" color="#6e6e6e"></a-cone>
+      <a-cone position="20 6 -45" radius-bottom="14" height="14" color="#5e5e5e"></a-cone>
+
+      <!-- Tutorial GUI panel -->
+      <a-entity id="gui" position="0 2 -1.6" rotation="0 0 0">
+        <a-plane id="guiBg" width="2.8" height="1.2" color="#111" opacity="0.92"></a-plane>
+        <a-text id="guiTitle" value="Tutorial" color="#fff" width="2.6" align="center" position="0 0.42 0.01"></a-text>
+        <a-text id="guiText" value="Collect 5 colored items and drop them in the box." color="#ddd" width="2.6" align="center" position="0 0 0.01"></a-text>
+        <a-text id="guiProgress" value="Progress 0/5" color="#7CFF7C" width="2.6" align="center" position="0 -0.38 0.01"></a-text>
+      </a-entity>
+
+      <!-- Drop box -->
+      <a-box id="dropBox" position="0 0.5 -2.8" depth="1.6" height="1" width="1.6" color="#222" material="opacity:0.85" static-body>
+        <a-box position="0 0.52 0" depth="1.62" height="0.05" width="1.62" color="#fff"></a-box>
+        <a-text value="Drop Zone" color="#fff" align="center" width="1.6" position="0 0.9 0.01"></a-text>
+      </a-box>
+
+      <!-- Task objects -->
+      <a-entity id="taskArea">
+        <a-box id="red" class="grabbable colorItem grabbable" grabbable dynamic-body position="-2 1 -4" depth="0.6" height="0.6" width="0.6" material="color:#ff4444; shader:flat; emissive:#ff4444"></a-box>
+        <a-sphere id="blue" class="grabbable colorItem grabbable" grabbable dynamic-body position="2 1 -4" radius="0.35" material="color:#4444ff; shader:flat; emissive:#4444ff"></a-sphere>
+        <a-cylinder id="yellow" class="grabbable colorItem grabbable" grabbable dynamic-body position="0 1 -6" radius="0.4" height="0.9" material="color:#ffff44; shader:flat; emissive:#ffff44"></a-cylinder>
+        <a-box id="green" class="grabbable colorItem grabbable" grabbable dynamic-body position="-4 1 -6" depth="0.6" height="0.6" width="0.6" material="color:#44ff44; shader:flat; emissive:#44ff44"></a-box>
+        <a-box id="purple" class="grabbable colorItem grabbable" grabbable dynamic-body position="4 1 -6" depth="0.6" height="0.6" width="0.6" material="color:#aa44ff; shader:flat; emissive:#aa44ff"></a-box>
+      </a-entity>
+
+      <!-- Sounds -->
+      <a-entity id="sounds">
+        <a-sound id="sPick" src="#pickSound" volume="0.6"></a-sound>
+        <a-sound id="sDrop" src="#dropSound" volume="0.6"></a-sound>
+        <a-sound id="sComplete" src="#completeSound" volume="0.9"></a-sound>
+      </a-entity>
+
+      <!-- Teleport target floor for controllers -->
+      <a-entity id="teleportTarget" teleport-target position="0 0 0"></a-entity>
+
+      <!-- Keyboard hint -->
+      <a-entity position="0 0.2 2">
+        <a-text value="Keyboard: WASD move, G grab nearest, D drop" color="#000" width="4"></a-text>
+      </a-entity>
+    </a-scene>
+
+    <script>
+      // Mode and state
+      let mode = null; // 'real' or 'cardboard'
+      const overlay = document.getElementById('modeOverlay');
+      const btnReal = document.getElementById('btnReal');
+      const btnCard = document.getElementById('btnCardboard');
+      const btnAuto = document.getElementById('btnAuto');
+
+      // Elements
+      const scene = document.getElementById('scene');
+      const camera = document.getElementById('camera');
+      const rig = document.getElementById('rig');
+      const gazeCursor = document.getElementById('gazeCursor');
+      const guiText = document.getElementById('guiText');
+      const guiProgress = document.getElementById('guiProgress');
+      const sPick = document.getElementById('sPick');
+      const sDrop = document.getElementById('sDrop');
+      const sComplete = document.getElementById('sComplete');
+
+      // Game state
+      const requiredColors = ['#ff4444','#4444ff','#ffff44','#44ff44','#aa44ff'];
+      const placed = {};
+      const totalNeeded = requiredColors.length;
+
+      // Utility world position
+      function worldPos(el) {
+        const vec = new THREE.Vector3();
+        el.object3D.getWorldPosition(vec);
+        return vec;
+      }
+
+      // Check drop zone
+      function isInsideDropZone(el) {
+        const drop = document.getElementById('dropBox');
+        const dropPos = worldPos(drop);
+        const elPos = worldPos(el);
+        const dx = Math.abs(elPos.x - dropPos.x);
+        const dy = Math.abs(elPos.y - dropPos.y);
+        const dz = Math.abs(elPos.z - dropPos.z);
+        const hx = 0.8, hy = 0.6, hz = 0.8;
+        return dx <= hx && dy <= hy && dz <= hz;
+      }
+
+      // Update GUI
+      function updateGUI() {
+        const done = Object.keys(placed).length;
+        guiProgress.setAttribute('value', `Progress ${done}/${totalNeeded}`);
+        if (done >= totalNeeded) {
+          guiText.setAttribute('value', 'All placed! You are FREE!');
+          sComplete.components.sound.playSound();
+          document.querySelector('a-sky').setAttribute('color', '#FFD700');
+        }
+      }
+
+      // Handle successful placement
+      function placeItem(el) {
+        const mat = el.getAttribute('material') || {};
+        const color = (mat.color || '').toLowerCase();
+        if (!color) return false;
+        if (placed[color]) return false;
+        if (isInsideDropZone(el)) {
+          placed[color] = true;
+          const count = Object.keys(placed).length;
+          el.removeAttribute('dynamic-body');
+          el.removeAttribute('grabbable');
+          el.removeAttribute('class');
+          el.setAttribute('position', `0 ${0.6 + count * 0.06} -2.8`);
+          el.setAttribute('rotation', '0 0 0');
+          el.setAttribute('material', 'opacity:0.98; shader:flat');
+          sDrop.components.sound.playSound();
+          guiText.setAttribute('value', `Placed ${count}/${totalNeeded}`);
+          updateGUI();
+          return true;
+        }
+        return false;
+      }
+
+      // Hook up grab/drop events for super-hands
+      document.querySelectorAll('.colorItem').forEach(item => {
+        item.addEventListener('grab-start', () => {
+          sPick.components.sound.playSound();
+        });
+        item.addEventListener('grab-end', () => {
+          setTimeout(() => placeItem(item), 200);
+        });
+      });
+
+      // Cardboard gaze pick/drop fallback
+      let held = null;
+      function nearestItem(maxDist = 3.0) {
+        const camPos = worldPos(camera);
+        let nearest = null;
+        let best = Infinity;
+        document.querySelectorAll('.colorItem').forEach(el => {
+          const mat = el.getAttribute('material') || {};
+          const color = (mat.color || '').toLowerCase();
+          if (placed[color]) return;
+          const p = worldPos(el);
+          const d = camPos.distanceTo(p);
+          if (d < best && d <= maxDist) {
+            best = d;
+            nearest = el;
+          }
+        });
+        return nearest;
+      }
+
+      gazeCursor.addEventListener('click', () => {
+        if (mode !== 'cardboard') return;
+        if (held) {
+          // drop in front of camera
+          const camObj = camera.object3D;
+          const forward = new THREE.Vector3(0, 0, -1).applyQuaternion(camObj.quaternion);
+          const camPos = worldPos(camera);
+          const dropPos = camPos.clone().add(forward.multiplyScalar(1.0));
+          scene.appendChild(held);
+          held.setAttribute('position', `${dropPos.x.toFixed(3)} ${dropPos.y.toFixed(3)} ${dropPos.z.toFixed(3)}`);
+          held.setAttribute('dynamic-body', 'mass:1');
+          setTimeout(() => placeItem(held), 200);
+          held = null;
+          return;
+        }
+        const target = nearestItem(3.0);
+        if (target) {
+          held = target;
+          document.getElementById('rig').appendChild(target);
+          target.setAttribute('position', '0 -0.2 -0.8');
+          target.setAttribute('rotation', '0 0 0');
+          target.removeAttribute('dynamic-body');
+          sPick.components.sound.playSound();
+        }
+      });
+
+      // Keyboard test controls
+      window.addEventListener('keydown', (e) => {
+        if (e.key === 'g') {
+          if (!held) {
+            const t = nearestItem(4.0);
+            if (t) {
+              held = t;
+              document.getElementById('rig').appendChild(t);
+              t.setAttribute('position', '0 -0.2 -0.8');
+              t.removeAttribute('dynamic-body');
+              sPick.components.sound.playSound();
+            }
+          }
+        } else if (e.key === 'd') {
+          if (held) {
+            const camObj = camera.object3D;
+            const forward = new THREE.Vector3(0, 0, -1).applyQuaternion(camObj.quaternion);
+            const camPos = worldPos(camera);
+            const dropPos = camPos.clone().add(forward.multiplyScalar(1.0));
+            scene.appendChild(held);
+            held.setAttribute('position', `${dropPos.x.toFixed(3)} ${dropPos.y.toFixed(3)} ${dropPos.z.toFixed(3)}`);
+            held.setAttribute('dynamic-body', 'mass:1');
+            setTimeout(() => placeItem(held), 200);
+            held = null;
+          }
+        }
+      });
+
+      // Mode selection handlers
+      btnReal.addEventListener('click', () => { setMode('real'); });
+      btnCard.addEventListener('click', () => { setMode('cardboard'); });
+      btnAuto.addEventListener('click', () => { autoDetect(); });
+
+      // Auto detect device and choose mode
+      function autoDetect() {
+        // Basic detection: if WebXR supported and not mobile, prefer real
+        if (navigator.xr) {
+          // try to request an XR session to see if immersive-vr is supported
+          navigator.xr.isSessionSupported && navigator.xr.isSessionSupported('immersive-vr').then(supported => {
+            if (supported) {
+              setMode('real');
+            } else {
+              // fallback to cardboard for mobile browsers
+              setMode(isMobile() ? 'cardboard' : 'real');
+            }
+          }).catch(() => {
+            setMode(isMobile() ? 'cardboard' : 'real');
+          });
+        } else {
+          setMode(isMobile() ? 'cardboard' : 'real');
+        }
+      }
+
+      function isMobile() {
+        return /Mobi|Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
+      }
+
+      // Apply mode settings and hide overlay
+      function setMode(m) {
+        mode = m;
+        overlay.style.display = 'none';
+        // Real VR: enable controller features, teleport, hide gaze cursor
+        if (mode === 'real') {
+          gazeCursor.setAttribute('visible', 'false');
+          // enable teleport-controls on hands
+          document.getElementById('leftHand').setAttribute('teleport-controls', 'cameraRig: #rig; button: grip; collisionEntities: .floor; type: parabolic; curveShootingSpeed: 10');
+          document.getElementById('rightHand').setAttribute('teleport-controls', 'cameraRig: #rig; button: grip; collisionEntities: .floor; type: parabolic; curveShootingSpeed: 10');
+          // show a short message
+          guiText.setAttribute('value', 'Real VR mode active. Use controllers to grab and teleport.');
+        } else {
+          // Cardboard: enable gaze cursor, disable teleport controls
+          gazeCursor.setAttribute('visible', 'true');
+          document.getElementById('leftHand').removeAttribute('teleport-controls');
+          document.getElementById('rightHand').removeAttribute('teleport-controls');
+          guiText.setAttribute('value', 'Cardboard mode active. Use gaze and tap to pick and drop.');
+        }
+        // Focus the scene so VR button appears
+        setTimeout(() => {
+          // If the browser supports WebXR, the VR goggles icon will appear automatically
+          // If not, user can still use the A-Frame VR button
+          console.log('Mode set to', mode);
+        }, 200);
+      }
+
+      // If user closes overlay manually by pressing Escape
+      window.addEventListener('keydown', (e) => {
+        if (e.key === 'Escape') {
+          overlay.style.display = 'none';
+          autoDetect();
+        }
+      });
+
+      // Initialize auto detect after small delay so user can choose
+      setTimeout(() => {
+        // If user does nothing for 10 seconds, auto-detect
+        let autoTimer = setTimeout(() => { autoDetect(); }, 10000);
+        // If user interacts, cancel auto timer
+        [btnReal, btnCard, btnAuto].forEach(b => b.addEventListener('click', () => clearTimeout(autoTimer)));
+      }, 500);
+
+      // Safety: ensure physics ready
+      scene.addEventListener('physics-ready', () => {
+        console.log('Physics ready');
+      });
+
+      // Initialize GUI progress
+      updateGUI();
+    </script>
+  </body>
+</html>
